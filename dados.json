@@ -11,7 +11,8 @@
                 "status": "🟢 Ocupada",
                 "cliente": "TEste",
                 "plano": "100 Mb",
-                "observacao": "TEste"
+                "observacao": "TEste",
+                "cliente_id": 1
             }
         ],
         "latitude": "-16.620884080908354",

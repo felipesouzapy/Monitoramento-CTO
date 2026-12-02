@@ -70,6 +70,19 @@ class ClientePersistenceTests(unittest.TestCase):
         self.assertEqual(saved["pppoe"], "usuario@provedor")
         self.assertEqual(saved["ppue"], "ppue-123")
 
+    def test_duplicate_customer_name_is_rejected(self):
+        success, message, cliente = db.db_add_cliente("Cliente Único")
+        self.assertTrue(success, message)
+
+        duplicate_success, duplicate_message, duplicate = db.db_add_cliente(" cliente único ")
+
+        self.assertFalse(duplicate_success)
+        self.assertIsNone(duplicate)
+        self.assertIn("Já existe", duplicate_message)
+        saved_clients = db.db_get_all_clientes()
+        self.assertEqual(len(saved_clients), 1)
+        self.assertEqual(saved_clients[0]["id"], cliente["id"])
+
     def test_edit_customer_updates_pppoe_and_ppue(self):
         success, message, cliente = db.db_add_cliente("Cliente Editado")
         self.assertTrue(success, message)
@@ -107,6 +120,33 @@ class ClientePersistenceTests(unittest.TestCase):
         self.assertEqual(db.db_get_all_clientes()[0]["id"], cliente["id"])
         self.assertEqual(db.db_get_all_clientes()[0]["nome"], "Cliente Persistente")
         self.assertEqual(db.db_get_all_clientes()[0]["cto_id"], None)
+
+    def test_deleting_customer_frees_only_its_port_and_preserves_other_customers(self):
+        self.write_ctos([{
+            "id": 1,
+            "nome": "CTO 1",
+            "quantidade_portas": "2",
+            "portas": [
+                {"numero": "1", "status": "Ocupada", "cliente": "Cliente Excluir", "plano": "300 Mega"},
+                {"numero": "2", "status": "Ocupada", "cliente": "Cliente Manter", "plano": "500 Mega"}
+            ]
+        }])
+        clientes = db.db_get_all_clientes()
+        cliente_excluir = next(c for c in clientes if c["nome"] == "Cliente Excluir")
+        cliente_manter = next(c for c in clientes if c["nome"] == "Cliente Manter")
+
+        success, message = db.db_delete_cliente(cliente_excluir["id"])
+
+        self.assertTrue(success, message)
+        saved_clients = db.db_get_all_clientes()
+        self.assertEqual([c["id"] for c in saved_clients], [cliente_manter["id"]])
+        ports = self.read_ctos()[0]["portas"]
+        self.assertEqual(ports[0]["status"], "Livre")
+        self.assertIsNone(ports[0]["cliente_id"])
+        self.assertEqual(ports[0]["cliente"], "-")
+        self.assertEqual(ports[1]["status"], "Ocupada")
+        self.assertEqual(ports[1]["cliente_id"], cliente_manter["id"])
+        self.assertEqual(ports[1]["cliente"], "Cliente Manter")
 
     def test_customer_cannot_be_linked_to_a_second_cto(self):
         self.write_ctos([

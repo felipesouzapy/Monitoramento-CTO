@@ -16,6 +16,7 @@ from db import (
     db_add_cliente,
     db_update_cliente,
     db_desvincular_cliente,
+    db_delete_cliente,
     db_transferir_cliente
 )
 
@@ -266,6 +267,15 @@ async def editar_cliente(request: Request):
 async def desvincular_cliente(request: Request):
     data = await request.json()
     success, message = db_desvincular_cliente(data.get("cliente_id"))
+    if not success:
+        return JSONResponse(status_code=400, content={"status": "error", "message": message})
+    return {"status": "success", "message": message}
+
+
+@app.post("/excluir-cliente")
+async def excluir_cliente(request: Request):
+    data = await request.json()
+    success, message = db_delete_cliente(data.get("cliente_id"))
     if not success:
         return JSONResponse(status_code=400, content={"status": "error", "message": message})
     return {"status": "success", "message": message}

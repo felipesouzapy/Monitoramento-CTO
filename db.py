@@ -1103,6 +1103,63 @@ def db_desvincular_cliente(cliente_id):
         return False, "Erro ao remover cliente da CTO"
 
 
+def db_delete_cliente(cliente_id):
+    if not is_postgres_connected():
+        ctos, clients = _migrar_clientes_json()
+        cliente = next((c for c in clients if str(c["id"]) == str(cliente_id)), None)
+        if not cliente:
+            return False, "Cliente não encontrado"
+
+        cliente_id_str = str(cliente["id"])
+        for cto in ctos:
+            for porta in cto.get("portas", []):
+                if str(porta.get("cliente_id")) == cliente_id_str:
+                    porta.update({
+                        "cliente_id": None,
+                        "cliente": "-",
+                        "plano": "-",
+                        "status": "Livre"
+                    })
+
+        clients = [c for c in clients if str(c["id"]) != cliente_id_str]
+        save_json(ctos)
+        save_json_clients(clients)
+        return True, "Cliente excluído e porta liberada"
+
+    conn = None
+    cur = None
+    try:
+        conn = psycopg2.connect(get_db_url())
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM clientes WHERE id = %s FOR UPDATE;", (cliente_id,))
+        if not cur.fetchone():
+            conn.rollback()
+            return False, "Cliente não encontrado"
+
+        cur.execute("""
+            UPDATE portas
+            SET cliente_id = NULL, cliente = '-', plano = '-', status = 'Livre'
+            WHERE cliente_id = %s;
+        """, (cliente_id,))
+        cur.execute("DELETE FROM clientes WHERE id = %s;", (cliente_id,))
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False, "Cliente não encontrado"
+
+        conn.commit()
+        return True, "Cliente excluído e porta liberada"
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error(f"Erro ao excluir cliente no PostgreSQL: {e}")
+        return False, "Erro ao excluir cliente do banco de dados"
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+
+
 def db_transferir_cliente(cliente_id, cto_origem_id, cto_destino_id, numero_destino):
     if str(cto_origem_id) == str(cto_destino_id):
         return False, "Escolha uma CTO diferente da origem"

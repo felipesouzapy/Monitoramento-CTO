@@ -160,7 +160,7 @@
                     <input type="search" id="inputClienteModal" placeholder="Digite as primeiras letras do nome"
                         autocomplete="off">
                     <div id="sugestoesClientesModal" class="suggestions-list" role="listbox"></div>
-                    <small>Somente clientes sem vínculo com outra CTO podem ser selecionados. Cadastre novos clientes na aba Clientes.</small>
+                    <small>Somente clientes sem vínculo com outra CTO podem ser selecionados.</small>
                 </div>
                 <div class="form-group">
                     <label>Plano:</label>
@@ -283,6 +283,7 @@
         let clienteSelecionadoId = null;
         let clienteEmEdicaoId = null;
         let clienteInicialSelecionadoId = null;
+        let cadastrarClienteParaPorta = false;
 
         function escaparHtml(value) {
             return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -598,6 +599,7 @@
             button.addEventListener("click", () => {
                 modalCliente.style.display = "none";
                 modalTransferencia.style.display = "none";
+                cadastrarClienteParaPorta = false;
             });
         });
         document.getElementById("btnNovoCliente").onclick = () => abrirModalCliente();
@@ -609,6 +611,7 @@
         inputClienteCriacao.addEventListener("input", atualizarSugestoesClientesCriacao);
 
         function abrirModalCliente(clienteId = null) {
+            cadastrarClienteParaPorta = false;
             const cliente = clienteId === null
                 ? null
                 : clientesGlobais.find(item => String(item.id) === String(clienteId));
@@ -618,6 +621,13 @@
             document.getElementById("inputPlanoCliente").value = cliente?.plano || "";
             document.getElementById("inputPPPoE").value = cliente?.ppue || "";
             modalCliente.style.display = "block";
+        }
+
+        function abrirCadastroClienteDaPorta() {
+            abrirModalCliente();
+            cadastrarClienteParaPorta = true;
+            document.getElementById("inputNomeCliente").value = inputClienteModal.value.trim();
+            document.getElementById("inputPlanoCliente").value = document.getElementById("inputPlanoModal").value.trim();
         }
 
         async function salvarCliente() {
@@ -644,6 +654,13 @@
                 }
                 modalCliente.style.display = "none";
                 await carregarCTOs();
+                if (cadastrarClienteParaPorta && data.cliente) {
+                    clienteSelecionadoId = data.cliente.id;
+                    inputClienteModal.value = data.cliente.nome;
+                    document.getElementById("inputPlanoModal").value = data.cliente.plano || "-";
+                    sugestoesClientesModal.innerHTML = "";
+                }
+                cadastrarClienteParaPorta = false;
             } catch (error) {
                 alert("Erro ao conectar com o servidor.");
             }
@@ -858,7 +875,8 @@
                         ${escaparHtml(cliente.nome)}${cliente.plano ? ` — ${escaparHtml(cliente.plano)}` : ""}
                     </button>
                 `).join("")
-                : '<span class="suggestion-empty">Nenhum cliente disponível começa com essas letras.</span>';
+                : `<span class="suggestion-empty">Nenhum cliente disponível começa com essas letras.</span>
+                    <button type="button" class="btn-create-customer" onclick="abrirCadastroClienteDaPorta()">Cadastrar novo cliente</button>`;
         }
 
         function atualizarSugestoesClientesCriacao() {
@@ -1053,7 +1071,6 @@
                 const totalPortas = parseInt(cto.quantidade_portas) || 8;
                 const portasAtivasCount = cto.portas.length;
                 const portasOcupadasCount = cto.portas.filter(p => p.status === 'Ocupada').length;
-                const clientesCto = clientesGlobais.filter(cliente => String(cliente.cto_id) === String(cto.id));
 
                 return `
                     <div class="cto-section" id="cto-card-${cto.id}">
@@ -1068,8 +1085,6 @@
                                 <button onclick="excluirCTO(${argumentoInline(cto.id)})" style="background: #ef4444; padding: 6px 12px; font-size: 0.85em;">🗑️ Excluir</button>
                                 <button type="button" id="toggle-portas-${cto.id}"
                                     onclick="alternarPortasCTO(${argumentoInline(cto.id)})" style="padding: 6px 12px; font-size: 0.85em;">Ver portas (${portasAtivasCount})</button>
-                                <button type="button" class="btn-secondary" id="toggle-clientes-${cto.id}"
-                                    onclick="alternarClientesCTO(${argumentoInline(cto.id)})" style="padding: 6px 12px; font-size: 0.85em;">Ver clientes (${clientesCto.length})</button>
                             </div>
                         </div>
 
@@ -1080,25 +1095,12 @@
                             ${cto.latitude && cto.longitude ? `<span style="color: #60a5fa;">📍 [${cto.latitude}, ${cto.longitude}]</span>` : ''}
                         </div>
 
-                        <div id="clientes-cto-${cto.id}" class="cto-client-list" hidden>
-                            ${clientesCto.length ? clientesCto.map(cliente => `
-                                <div class="cto-client-item">
-                                    <div>
-                                        <strong>${escaparHtml(cliente.nome)}</strong>
-                                        <span>Porta ${escaparHtml(cliente.porta_numero)}</span>
-                                        ${cliente.ppue ? `<span>PPPoE: ${escaparHtml(cliente.ppue)}</span>` : ""}
-                                    </div>
-                                    <button type="button" onclick="abrirTransferencia(${argumentoInline(cliente.id)}, ${argumentoInline(cto.id)})">Transferir</button>
-                                    <button type="button" class="btn-secondary" onclick="desvincularCliente(${argumentoInline(cliente.id)})">Remover da CTO</button>
-                                </div>
-                            `).join("") : '<p>Nenhum cliente vinculado a esta CTO.</p>'}
-                        </div>
-
                         <div id="portas-cto-${cto.id}" class="cto-ports" hidden>
                         <table>
                             <thead>
                                 <tr>
                                     <th>Porta</th>
+                                    <th>Cliente</th>
                                     <th>Status</th>
                                     <th>Plano</th>
                                     <th>Sinal (dBm)</th>
@@ -1109,11 +1111,12 @@
                             <tbody>
                                 ${cto.portas.length === 0 ? `
                                     <tr>
-                                        <td colspan="6" style="text-align: center; color: #64748b;">Nenhuma porta adicionada a esta CTO.</td>
+                                        <td colspan="7" style="text-align: center; color: #64748b;">Nenhuma porta adicionada a esta CTO.</td>
                                     </tr>
                                 ` : cto.portas.map(porta => `
                                     <tr>
                                         <td data-label="Porta"><strong>Porta ${porta.numero}</strong></td>
+                                        <td data-label="Cliente"><strong>${escaparHtml(porta.cliente && porta.cliente !== '-' ? porta.cliente : porta.status === 'Livre' ? 'Livre' : 'Sem cliente vinculado')}</strong></td>
                                         <td data-label="Status">
                                             <span style="
                                                 padding: 3px 8px;
@@ -1134,6 +1137,7 @@
                                         <td data-label="Sinal">${formatarSinalBadge(porta.sinal, 'Porta')}</td>
                                         <td data-label="Observação">${porta.observacao}</td>
                                         <td data-label="Ações">
+                                            ${porta.cliente_id ? `<button type="button" onclick="abrirTransferencia(${argumentoInline(porta.cliente_id)}, ${argumentoInline(cto.id)})" style="background: #0ea5e9; padding: 4px 10px; font-size: 0.85em;" title="Transferir cliente">⇄</button>` : ""}
                                             <button onclick="abrirModalEditarPorta(${argumentoInline(cto.id)}, ${argumentoInline(cto.nome)}, ${argumentoInline(cto.localizacao)}, ${argumentoInline(cto.quantidade_portas)}, ${argumentoInline(porta.numero)}, ${argumentoInline(porta.status)}, ${argumentoInline(porta.cliente || '-')}, ${argumentoInline(porta.plano)}, ${argumentoInline(porta.observacao)}, ${argumentoInline(porta.sinal || '')}, ${argumentoInline(porta.cliente_id || '')})" style="background: #f59e0b; padding: 4px 10px; font-size: 0.85em;" title="Editar Porta">✏️</button>
                                             <button onclick="excluirPorta(${argumentoInline(cto.id)}, ${argumentoInline(porta.numero)})" style="background: #ef4444; padding: 4px 10px; font-size: 0.85em; margin-left: 4px;" title="Excluir Porta">🗑️</button>
                                         </td>
@@ -1181,6 +1185,7 @@
                                 <td data-label="Ações" class="client-actions">
                                     <button type="button" onclick="abrirModalCliente(${argumentoInline(item.id)})">Editar</button>
                                     ${item.cto_id ? `<button type="button" class="btn-secondary" onclick="desvincularCliente(${argumentoInline(item.id)})">Remover da CTO</button>` : ""}
+                                    <button type="button" class="btn-secondary" onclick="excluirCliente(${argumentoInline(item.id)})">Excluir</button>
                                 </td>
                             </tr>
                         `).join('')}
@@ -1191,13 +1196,6 @@
                 button.addEventListener("click", () => copiarPPPoE(button.dataset.pppoe));
             });
             filtrarClientes();
-        }
-
-        function alternarClientesCTO(ctoId) {
-            const lista = document.getElementById(`clientes-cto-${ctoId}`);
-            const botao = document.getElementById(`toggle-clientes-${ctoId}`);
-            lista.hidden = !lista.hidden;
-            botao.textContent = `${lista.hidden ? "Ver" : "Ocultar"} clientes (${clientesGlobais.filter(c => String(c.cto_id) === String(ctoId)).length})`;
         }
 
         function alternarPortasCTO(ctoId) {
@@ -1219,6 +1217,30 @@
                 const data = await response.json();
                 if (!response.ok) {
                     alert(data.message || "Não foi possível remover o vínculo.");
+                    return;
+                }
+                await carregarCTOs();
+            } catch (error) {
+                alert("Erro ao conectar com o servidor.");
+            }
+        }
+
+        async function excluirCliente(clienteId) {
+            const cliente = clientesGlobais.find(item => String(item.id) === String(clienteId));
+            const confirmacao = cliente?.cto_id
+                ? `Tem certeza que deseja excluir este cliente? Ele está vinculado à ${cliente.cto_nome}, porta ${cliente.porta_numero}. A porta será liberada.`
+                : "Tem certeza que deseja excluir este cliente?";
+            if (!confirm(confirmacao)) return;
+
+            try {
+                const response = await fetch("/excluir-cliente", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ cliente_id: clienteId })
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    alert(data.message || "Não foi possível excluir o cliente.");
                     return;
                 }
                 await carregarCTOs();
